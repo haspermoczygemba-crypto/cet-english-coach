@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{PYTHON_EXE}}\" \"{{CORE_DIR}}/hook_adapter.py\" --data-home \"{{DATA_HOME}}\" claude-prompt",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

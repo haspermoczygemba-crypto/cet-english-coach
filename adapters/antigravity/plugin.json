@@ -1,0 +1,11 @@
+{
+  "name": "cet-english-coach",
+  "displayName": "CET-4/6 English Coach",
+  "version": "0.1.0",
+  "description": "Immersive CET-4/6 English coaching through daily AI conversations with local SRS vocabulary scheduling, real past-exam lookup, and Voice Mode support.",
+  "suggestedPrompts": [
+    "Let's discuss remote work trends in English and weave in CET-4/6 vocabulary.",
+    "Polish my short CET writing paragraph and explain any Chinglish or grammar issues.",
+    "Show my CET study stats and run a quick 5-word CET-4/6 vocabulary quiz."
+  ]
+}

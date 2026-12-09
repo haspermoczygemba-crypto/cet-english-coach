@@ -1,0 +1,19 @@
+{
+  "cet-english-coach": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "\"{{PYTHON_EXE}}\" ./scripts/hook_adapter.py --data-home \"{{DATA_HOME}}\" antigravity-session-start",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "\"{{PYTHON_EXE}}\" ./scripts/hook_adapter.py --data-home \"{{DATA_HOME}}\" antigravity-pre-invocation",
+        "timeout": 5
+      }
+    ]
+  }
+}
