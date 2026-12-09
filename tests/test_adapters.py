@@ -8,6 +8,7 @@ import shlex
 import unittest
 from pathlib import Path
 
+from core.coach_engine import VALID_EXAM_TRACKS
 from core.hook_adapter import _parse_hook_args
 from core.paths import get_repo_root
 
@@ -240,6 +241,72 @@ class TestOnDemandSkills(unittest.TestCase):
                     self.assertIn("cet_session_pack", lower)
                     self.assertIn("cet_search_exam", lower)
                     self.assertIn("cet_study_stats", lower)
+
+    def test_all_skills_cli_tracks_and_config_keys_match_contract(self) -> None:
+        default_config = json.loads(
+            (self.repo_root / "config.default.json").read_text(encoding="utf-8")
+        )
+        valid_config_keys = set(default_config.keys())
+
+        for adapter_name, path in self.skill_paths.items():
+            with self.subTest(adapter=adapter_name):
+                raw = path.read_text(encoding="utf-8")
+                _, body_lines = _parse_skill_frontmatter(raw)
+                body = "\n".join(body_lines)
+
+                # Every documented --track value must be in VALID_EXAM_TRACKS
+                track_specs = re.findall(r"--track\s+([A-Za-z0-9_+|.-]+)", body)
+                self.assertGreater(
+                    len(track_specs),
+                    0,
+                    f"{adapter_name} SKILL.md should document valid --track options",
+                )
+                documented_tracks: set[str] = set()
+                for spec in track_specs:
+                    for track in spec.split("|"):
+                        cleaned = track.strip()
+                        self.assertIn(
+                            cleaned,
+                            VALID_EXAM_TRACKS,
+                            f"{adapter_name} SKILL.md documents invalid --track value {cleaned!r}",
+                        )
+                        documented_tracks.add(cleaned)
+                self.assertEqual(
+                    documented_tracks,
+                    set(VALID_EXAM_TRACKS),
+                    f"{adapter_name} SKILL.md should document all valid exam tracks",
+                )
+
+                # Every config --set key=value pair must reference a valid config key (and valid exam_track)
+                set_cmds = re.findall(r"config\s+--set\s+([^\n`]+)", body)
+                self.assertGreater(
+                    len(set_cmds),
+                    0,
+                    f"{adapter_name} SKILL.md should document config --set usage",
+                )
+                for cmd_tail in set_cmds:
+                    for key, value in re.findall(r"([a-z][a-z0-9_]*)=([^\s`\"']+)", cmd_tail):
+                        self.assertIn(
+                            key,
+                            valid_config_keys,
+                            f"{adapter_name} SKILL.md documents unknown config key {key!r}",
+                        )
+                        if key == "exam_track":
+                            self.assertIn(
+                                value,
+                                VALID_EXAM_TRACKS,
+                                f"{adapter_name} SKILL.md documents invalid exam_track={value!r}",
+                            )
+
+                # Every key enumerated on any "Supported keys:" line must be a valid config key
+                for line in body_lines:
+                    if "supported keys:" in line.lower():
+                        keys = re.findall(r"`([a-z][a-z0-9_]*)`", line)
+                        self.assertGreater(len(keys), 0)
+                        self.assertTrue(
+                            set(keys).issubset(valid_config_keys),
+                            f"{adapter_name} SKILL.md lists unknown config keys: {set(keys) - valid_config_keys}",
+                        )
 
 
 class TestAdapterTemplates(unittest.TestCase):

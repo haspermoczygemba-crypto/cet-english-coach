@@ -17,7 +17,7 @@ Use this skill when the user asks for active CET-4/6 study, writing review, tran
 
 ### 3. Vocab Lookup, Quick Quiz & Past-Exam Search
 - Look up a word and SRS progress: `python core/coach_engine.py lookup <word>`
-- Generate a short drill: `python core/coach_engine.py quiz --count 5` (optional `--track cet4-only|cet4-first|cet6-focus`)
+- Generate a short drill: `python core/coach_engine.py quiz --count 5` (optional `--track cet4-first|cet4-only|cet6-only|cet4+6`)
 - Search real imported past-exam items: `python core/coach_engine.py search-exam "<query>" --limit 3`
 - Turn search results into short contextual questions with brief explanations in the user's `native_language`.
 

@@ -22,7 +22,7 @@ Use this skill for active CET-4/6 study or to start an automated English coachin
 
 ### 3. Vocab Lookup, Quiz & Past-Exam Search
 - Vocab lookup: `python core/coach_engine.py lookup <word>`
-- Quick drill: `python core/coach_engine.py quiz --count 5`
+- Quick drill: `python core/coach_engine.py quiz --count 5` (optional `--track cet4-first|cet4-only|cet6-only|cet4+6`)
 - Past-exam search: `python core/coach_engine.py search-exam "<query>" --limit 3` (MCP: `cet_search_exam`)
 
 ### 4. Progress Stats, Config & Custom Imports
