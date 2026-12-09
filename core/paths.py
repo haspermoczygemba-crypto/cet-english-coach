@@ -43,58 +43,52 @@ def get_data_home(override: Optional[Union[str, Path]] = None) -> Path:
     return Path.home() / DEFAULT_DATA_DIR_NAME
 
 
-def _resolve_base(data_home: Optional[Union[str, Path]] = None) -> Path:
-    if data_home is None:
-        return get_data_home()
-    return Path(data_home).expanduser()
-
-
-def get_content_db_path(data_home: Optional[Path] = None) -> Path:
+def get_content_db_path(data_home: Optional[Union[str, Path]] = None) -> Path:
     """Return the path to the compiled read-only content SQLite database."""
-    return _resolve_base(data_home) / "cet_coach.sqlite"
+    return get_data_home(override=data_home) / "cet_coach.sqlite"
 
 
-def get_progress_db_path(data_home: Optional[Path] = None) -> Path:
+def get_progress_db_path(data_home: Optional[Union[str, Path]] = None) -> Path:
     """Return the path to the persistent user spaced-repetition progress database."""
-    return _resolve_base(data_home) / "progress.sqlite"
+    return get_data_home(override=data_home) / "progress.sqlite"
 
 
-def get_config_path(data_home: Optional[Path] = None) -> Path:
+def get_config_path(data_home: Optional[Union[str, Path]] = None) -> Path:
     """Return the path to the user's `config.json` override file."""
-    return _resolve_base(data_home) / "config.json"
+    return get_data_home(override=data_home) / "config.json"
 
 
-def get_custom_imports_dir(data_home: Optional[Path] = None) -> Path:
+def get_custom_imports_dir(data_home: Optional[Union[str, Path]] = None) -> Path:
     """Return the path to the persistent directory holding imported custom CSV/JSON datasets."""
-    return _resolve_base(data_home) / "custom_imports"
+    return get_data_home(override=data_home) / "custom_imports"
 
 
 def _load_default_config() -> dict[str, Any]:
     default_path = get_repo_root() / "config.default.json"
-    with default_path.open("r", encoding="utf-8") as fh:
+    with default_path.open("r", encoding="utf-8-sig") as fh:
         data = json.load(fh)
     if not isinstance(data, dict):
         raise ValueError("config.default.json must contain a JSON object")
     return dict(data)
 
 
-def load_config(data_home: Optional[Path] = None) -> dict[str, Any]:
+def load_config(data_home: Optional[Union[str, Path]] = None) -> dict[str, Any]:
     """Load `config.default.json` merged with any overrides in user `config.json`."""
     merged = _load_default_config()
     user_cfg_path = get_config_path(data_home)
     if user_cfg_path.is_file():
         try:
-            with user_cfg_path.open("r", encoding="utf-8") as fh:
+            with user_cfg_path.open("r", encoding="utf-8-sig") as fh:
                 user_cfg = json.load(fh)
             if isinstance(user_cfg, dict):
                 merged.update(user_cfg)
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             # Fail open to defaults if user config is temporarily unreadable or malformed.
             pass
     return merged
 
 
-def save_config(cfg: dict[str, Any], data_home: Optional[Path] = None) -> Path:
+def save_config(cfg: dict[str, Any], data_home: Optional[Union[str, Path]] = None) -> Path:
     """Atomically write `cfg` to `config.json` under `data_home` and return its path."""
     cfg_path = get_config_path(data_home)
     cfg_path.parent.mkdir(parents=True, exist_ok=True)

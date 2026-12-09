@@ -86,16 +86,21 @@ def _iter_repo_files(repo_root: Path) -> list[Path]:
 
 
 def _is_placeholder_segment(segment: str) -> bool:
-    cleaned = segment.strip("`\"'.,;:()[]{}")
+    cleaned = segment.strip("`\"'.,;:()[]")
     if not cleaned:
         return True
-    if cleaned.lower() in DOC_PATH_PLACEHOLDERS:
+    if cleaned.startswith("<") and cleaned.endswith(">"):
+        inner = cleaned[1:-1]
+        if inner and "<" not in inner and ">" not in inner:
+            return True
+    if cleaned.startswith("{") and cleaned.endswith("}"):
+        inner = cleaned.strip("{}")
+        if inner and "{" not in inner and "}" not in inner:
+            return True
+    cleaned_inner = cleaned.strip("<>{}")
+    if not cleaned_inner:
         return True
-    if cleaned.startswith("<") or cleaned.endswith(">"):
-        return True
-    if cleaned.startswith("{") or cleaned.endswith("}"):
-        return True
-    return False
+    return cleaned_inner.lower() in DOC_PATH_PLACEHOLDERS
 
 
 class TestPathsAndConfig(unittest.TestCase):
@@ -118,6 +123,18 @@ class TestPathsAndConfig(unittest.TestCase):
             self.assertEqual(get_progress_db_path(home), home / "progress.sqlite")
             self.assertEqual(get_config_path(home), home / "config.json")
             self.assertEqual(get_custom_imports_dir(home), home / "custom_imports")
+
+            with mock.patch.dict(os.environ, {"CET_COACH_HOME": tmp_dir}, clear=False):
+                self.assertEqual(get_content_db_path(""), home / "cet_coach.sqlite")
+                self.assertEqual(get_progress_db_path("   "), home / "progress.sqlite")
+                self.assertEqual(get_config_path(""), home / "config.json")
+                self.assertEqual(get_custom_imports_dir(""), home / "custom_imports")
+
+            env_without_home = {k: v for k, v in os.environ.items() if k != "CET_COACH_HOME"}
+            with mock.patch.dict(os.environ, env_without_home, clear=True):
+                expected_default = Path.home() / ".cet-english-coach"
+                self.assertEqual(get_content_db_path(""), expected_default / "cet_coach.sqlite")
+                self.assertEqual(get_config_path(""), expected_default / "config.json")
 
     def test_load_config_defaults_and_save_merge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -143,9 +160,25 @@ class TestPathsAndConfig(unittest.TestCase):
             self.assertEqual(merged["session_warmup_words"], 12)
             self.assertTrue(merged["voice_mode_rules"])
 
+            # UTF-8 BOM (common on Windows Notepad / PowerShell 5.1) must preserve overrides.
+            saved_path.write_text(
+                json.dumps({"native_language": "ja", "words_per_turn": 2}),
+                encoding="utf-8-sig",
+            )
+            bom_loaded = load_config(data_home=home)
+            self.assertEqual(bom_loaded["native_language"], "ja")
+            self.assertEqual(bom_loaded["words_per_turn"], 2)
+            self.assertEqual(bom_loaded["exam_track"], "cet4-first")
+
+            # Malformed JSON must fail open to defaults.
             saved_path.write_text("{malformed json", encoding="utf-8")
             recovered = load_config(data_home=home)
             self.assertEqual(recovered, EXPECTED_DEFAULT_CONFIG)
+
+            # Invalid UTF-8 bytes (e.g., GBK-saved or corrupted file) must also fail open.
+            saved_path.write_bytes(b'\xff\xfe{"native_language": "\xd6\xd0\xce\xc4"}')
+            recovered_bad_utf8 = load_config(data_home=home)
+            self.assertEqual(recovered_bad_utf8, EXPECTED_DEFAULT_CONFIG)
 
 
 class TestBuiltinStarterData(unittest.TestCase):
@@ -239,9 +272,12 @@ class TestBuiltinStarterData(unittest.TestCase):
         self.assertEqual(len(rows) - 1, 3)
 
 
-WIN_USER_RE = re.compile(r"[A-Za-z]:[/\\]Us" + r"ers[/\\]([^\s\"'`\\/:*?|()[\]{},;]+)")
-MAC_USER_RE = re.compile(r"(?<![A-Za-z0-9_])/Us" + r"ers/([^\s\"'`\\/:*?|()[\]{},;]+)")
-LIN_USER_RE = re.compile(r"(?<![A-Za-z0-9_])/ho" + r"me/([^\s\"'`\\/:*?|()[\]{},;]+)")
+WIN_USER_RE = re.compile(
+    r"[A-Za-z]:[/\\]{1,2}Us" + r"ers[/\\]{1,2}([^\s\"'`\\/:*?|()[\],;]+)",
+    re.IGNORECASE,
+)
+MAC_USER_RE = re.compile(r"(?<![A-Za-z0-9_])/Us" + r"ers/([^\s\"'`\\/:*?|()[\],;]+)")
+LIN_USER_RE = re.compile(r"(?<![A-Za-z0-9_])/ho" + r"me/([^\s\"'`\\/:*?|()[\],;]+)")
 SECRET_PATTERNS = (
     re.compile(r"\bsk" + r"-[A-Za-z0-9_-]{16,}\b"),
     re.compile(r"\bgh" + r"p_[A-Za-z0-9]{20,}\b"),
@@ -283,16 +319,38 @@ def _scan_text_for_privacy_violations(rel: str, text: str) -> list[str]:
     return violations
 
 
+def _scan_file_for_privacy_violations(path: Path, rel: str) -> list[str]:
+    suffix = path.suffix.lower()
+    if suffix in {".pdf", ".sqlite", ".sqlite3"}:
+        return [f"{rel}: forbidden file type ({suffix})"]
+    if suffix in BINARY_EXTENSIONS:
+        return []
+
+    raw_bytes = path.read_bytes()
+    if b"\x00" in raw_bytes:
+        return []
+    text = raw_bytes.decode("utf-8", errors="replace")
+
+    return _scan_text_for_privacy_violations(rel, text)
+
+
 class TestRepoPrivacyGuard(unittest.TestCase):
     def test_privacy_scanner_catches_real_leaks_and_allows_doc_placeholders(self) -> None:
         safe_doc = (
-            "Examples: C:\\Us" + "ers\\..., /Us" + "ers/<user>, /ho" + "me/example, prefix sk" + "-\n"
+            "Examples: C:\\Us" + "ers\\..., <C:\\Us" + "ers\\...>, C:\\\\Us" + "ers\\\\<user>, "
+            "/Us" + "ers/<user>, /ho" + "me/example, /Us" + "ers/{user}, /Us" + "ers/{{USER}}, prefix sk" + "-\n"
             "No commercial PDFs committed."
         )
         self.assertEqual(_scan_text_for_privacy_violations("doc.md", safe_doc), [])
 
         leaks = [
             "path = C:\\Us" + "ers\\alice\\Desktop",
+            '{"exe": "C:\\\\Us' + 'ers\\\\alice\\\\python.exe"}',
+            "lower = c:\\us" + "ers\\alice\\notes.txt",
+            "angle_win = <C:\\Us" + "ers\\alice>",
+            "angle_mac = </Us" + "ers/bob>",
+            "angle_mixed = C:\\Us" + "ers\\<foo>alice",
+            "brace_mac = {/Us" + "ers/bob}",
             "mac = /Us" + "ers/bob/notes.txt",
             "lin = /ho" + "me/charlie/project",
             "token = sk" + "-1234567890abcdef1234",
@@ -303,31 +361,29 @@ class TestRepoPrivacyGuard(unittest.TestCase):
             found = _scan_text_for_privacy_violations("leak.txt", sample)
             self.assertGreater(len(found), 0, f"Scanner failed to catch synthetic leak: {sample!r}")
 
+    def test_privacy_scanner_scans_non_utf8_text_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            gbk_file = Path(tmp_dir) / "notes_gbk.csv"
+            gbk_bytes = ("备注,C:\\Us" + "ers\\alice\\Desktop\n").encode("gbk")
+            gbk_file.write_bytes(gbk_bytes)
+            gbk_violations = _scan_file_for_privacy_violations(gbk_file, "notes_gbk.csv")
+            self.assertGreater(len(gbk_violations), 0)
+
+            latin1_file = Path(tmp_dir) / "notes_latin1.txt"
+            latin1_bytes = ("caf\xe9 token=sk" + "-1234567890abcdef1234\n").encode("latin-1")
+            latin1_file.write_bytes(latin1_bytes)
+            latin1_violations = _scan_file_for_privacy_violations(latin1_file, "notes_latin1.txt")
+            self.assertGreater(len(latin1_violations), 0)
+
     def test_no_personal_paths_or_secrets_in_repo(self) -> None:
         repo_root = get_repo_root()
         repo_files = _iter_repo_files(repo_root)
         self.assertGreater(len(repo_files), 0)
 
         violations: list[str] = []
-
         for path in repo_files:
             rel = path.relative_to(repo_root).as_posix()
-            suffix = path.suffix.lower()
-            if suffix in {".pdf", ".sqlite", ".sqlite3"}:
-                violations.append(f"{rel}: forbidden file type ({suffix})")
-                continue
-            if suffix in BINARY_EXTENSIONS:
-                continue
-
-            raw_bytes = path.read_bytes()
-            if b"\x00" in raw_bytes:
-                continue
-            try:
-                text = raw_bytes.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-
-            violations.extend(_scan_text_for_privacy_violations(rel, text))
+            violations.extend(_scan_file_for_privacy_violations(path, rel))
 
         self.assertEqual(violations, [], "Privacy/secret violations found:\n" + "\n".join(violations))
 
