@@ -293,51 +293,54 @@ def _read_exact(stream: Any, length: int) -> Optional[bytes]:
     return b"".join(chunks)
 
 
+_CONTENT_LENGTH_HEADER_PREFIXES = (b"content-length:", b"content-type:")
+
+
 def _read_rpc_frame(in_stream: Any) -> tuple[Optional[bytes], str]:
     """Read one JSON-RPC message frame in either newline-delimited or Content-Length format."""
     while True:
         first_line = in_stream.readline()
         if not first_line:
             return None, "jsonl"
+        if first_line.startswith(b"\xef\xbb\xbf"):
+            first_line = first_line[3:]
         stripped = first_line.strip()
-        if stripped.startswith(b"\xef\xbb\xbf"):
-            stripped = stripped[3:].lstrip()
         if not stripped:
             continue
 
-        # Newline-delimited JSON-RPC (standard MCP stdio transport)
-        if stripped.startswith((b"{", b"[")) or b":" not in stripped:
-            return stripped, "jsonl"
-
         # Content-Length framed JSON-RPC (LSP-style headers)
-        headers: dict[str, str] = {}
-        line = first_line
-        while True:
-            if not line:
+        if stripped.lower().startswith(_CONTENT_LENGTH_HEADER_PREFIXES):
+            headers: dict[str, str] = {}
+            line = first_line
+            while True:
+                if not line:
+                    return None, "content-length"
+                if line in (b"\r\n", b"\n"):
+                    break
+                if b":" in line:
+                    key_b, val_b = line.split(b":", 1)
+                    key = key_b.decode("ascii", errors="replace").strip().lower()
+                    val = val_b.decode("ascii", errors="replace").strip()
+                    headers[key] = val
+                line = in_stream.readline()
+
+            length_str = headers.get("content-length")
+            if length_str is None:
+                return b"", "content-length"
+            try:
+                content_length = int(length_str)
+            except ValueError:
+                return b"", "content-length"
+            if content_length < 0:
+                return b"", "content-length"
+
+            body = _read_exact(in_stream, content_length)
+            if body is None:
                 return None, "content-length"
-            if line in (b"\r\n", b"\n"):
-                break
-            if b":" in line:
-                key_b, val_b = line.split(b":", 1)
-                key = key_b.decode("ascii", errors="replace").strip().lower()
-                val = val_b.decode("ascii", errors="replace").strip()
-                headers[key] = val
-            line = in_stream.readline()
+            return body, "content-length"
 
-        length_str = headers.get("content-length")
-        if length_str is None:
-            return b"", "content-length"
-        try:
-            content_length = int(length_str)
-        except ValueError:
-            return b"", "content-length"
-        if content_length < 0:
-            return b"", "content-length"
-
-        body = _read_exact(in_stream, content_length)
-        if body is None:
-            return None, "content-length"
-        return body, "content-length"
+        # Newline-delimited JSON-RPC (standard MCP stdio transport)
+        return stripped, "jsonl"
 
 
 def _write_rpc_frame(out_stream: Any, payload: dict[str, Any], framing: str) -> None:

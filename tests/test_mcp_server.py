@@ -317,6 +317,36 @@ class TestMcpServerRpc(unittest.TestCase):
         self.assertEqual(decoded[0]["id"], "zh-1")
         self.assertFalse(decoded[0]["result"]["isError"])
 
+    def test_serve_stdio_bom_content_length_and_malformed_colon_jsonl_recovery(self) -> None:
+        # 1. UTF-8 BOM immediately before a Content-Length framed request must parse cleanly
+        bom_req = {"jsonrpc": "2.0", "id": "bom-cl-1", "method": "ping"}
+        bom_stream = io.BytesIO(b"\xef\xbb\xbf" + _encode_content_length(bom_req))
+        bom_out = io.BytesIO()
+        rc_bom = serve_stdio(data_home=self.home, stdin_stream=bom_stream, stdout_stream=bom_out)
+        self.assertEqual(rc_bom, 0)
+        self.assertTrue(bom_out.getvalue().startswith(b"Content-Length: "))
+        bom_decoded = _decode_content_length_stream(bom_out.getvalue())
+        self.assertEqual(bom_decoded, [{"jsonrpc": "2.0", "id": "bom-cl-1", "result": {}}])
+
+        # 2. Malformed colon-containing JSONL lines must emit -32700 and NOT swallow the next request
+        in_stream = io.BytesIO(
+            b'"method": "ping"\n'
+            b"bad: line\n"
+            b'{"jsonrpc":"2.0","id":42,"method":"ping"}\n'
+        )
+        out_stream = io.BytesIO()
+        rc_rec = serve_stdio(data_home=self.home, stdin_stream=in_stream, stdout_stream=out_stream)
+        self.assertEqual(rc_rec, 0)
+        responses = [
+            json.loads(line)
+            for line in out_stream.getvalue().decode("utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(responses), 3)
+        self.assertEqual(responses[0]["error"]["code"], -32700)
+        self.assertEqual(responses[1]["error"]["code"], -32700)
+        self.assertEqual(responses[2], {"jsonrpc": "2.0", "id": 42, "result": {}})
+
     def test_stdio_subprocess_newline_delimited_round_trip(self) -> None:
         script_path = get_repo_root() / "core" / "mcp_server.py"
         requests = [
