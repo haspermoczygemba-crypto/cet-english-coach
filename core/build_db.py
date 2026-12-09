@@ -564,7 +564,14 @@ def _derive_cet4_tier(rec: _WordRecord) -> str:
     return "base"
 
 
-def _compute_priority_score(rec: _WordRecord, tier: str, is_stopword: int) -> float:
+def _compute_priority_score(
+    rec: _WordRecord,
+    tier: str,
+    is_stopword: int,
+    has_gloss: Optional[bool] = None,
+) -> float:
+    if has_gloss is None:
+        has_gloss = bool(_make_concise_gloss(rec.gloss_zh or rec.full_gloss_zh))
     score = math.log1p(max(rec.cet4_freq, 0)) * 10.0
     score += TIER_BONUS.get(tier, 0.0)
     score += CEFR_BONUS.get(rec.cefr, 0.0)
@@ -574,6 +581,8 @@ def _compute_priority_score(rec: _WordRecord, tier: str, is_stopword: int) -> fl
         score += 2.0
     if is_stopword:
         score -= 80.0
+    if not has_gloss:
+        score -= 150.0
     return round(score, 2)
 
 
@@ -911,9 +920,9 @@ def build_database(
             if tier == "high":
                 high_freq_words += 1
             is_stop = 1 if rec.word in stopwords else 0
-            priority = _compute_priority_score(rec, tier, is_stop)
             gloss_zh = _make_concise_gloss(rec.gloss_zh or rec.full_gloss_zh)
             full_gloss_zh = rec.full_gloss_zh or gloss_zh
+            priority = _compute_priority_score(rec, tier, is_stop, has_gloss=bool(gloss_zh))
             word_rows.append(
                 (
                     rec.word,

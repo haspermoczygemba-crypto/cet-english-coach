@@ -399,10 +399,11 @@ class TestBuildDatabase(unittest.TestCase):
                 self.assertEqual(impl["cet4_freq"], 45)
                 self.assertEqual(impl["cet4_tier"], "high")
 
-                # Secondary freq word inserted with mid tier (12)
+                # Secondary freq word merges onto builtin gloss cleanly (mid tier, freq=12)
                 cal = conn.execute("SELECT * FROM words WHERE word = 'calibrate'").fetchone()
                 self.assertEqual(cal["cet4_freq"], 12)
                 self.assertEqual(cal["cet4_tier"], "mid")
+                self.assertTrue(cal["gloss_zh"])
 
                 # Stopword & A1 penalty vs B2 high-freq word
                 would = conn.execute("SELECT * FROM words WHERE word = 'would'").fetchone()
@@ -520,6 +521,52 @@ class TestBuildDatabase(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             sub_payload = json.loads(proc.stdout)
             self.assertEqual(sub_payload["exam_points"], 1)
+
+    def test_secondary_glossless_word_heavily_penalized(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            home = root / "secondary_home"
+            src = root / "secondary_src"
+            src.mkdir()
+
+            # Secondary freq CSV only (no gloss column) with high-frequency unseen inflections/tokens
+            _write_bom_csv(
+                src / "03_secondary_only.csv",
+                ["单词", "出现次数", "覆盖试卷数"],
+                [
+                    ["implemented", "35", "18"],
+                    ["unseenword", "18", "10"],
+                ],
+            )
+            # Low-frequency glossed word in primary CSV for direct comparison
+            _write_bom_csv(
+                src / "01_primary_low.csv",
+                ["单词", "真题句频", "考频层级", "CEFR", "是否考纲", "简明释义"],
+                [["modest", "2", "低频", "B1", "考纲内", "谦虚的；适度的"]],
+            )
+
+            build_database(data_home=home, extra_sources=[src])
+            conn = sqlite3.connect(str(get_content_db_path(home)))
+            conn.row_factory = sqlite3.Row
+            try:
+                glossed_low = conn.execute("SELECT * FROM words WHERE word = 'modest'").fetchone()
+                glossed_base = conn.execute("SELECT * FROM words WHERE word = 'scrutinize'").fetchone()
+                glossed_high = conn.execute("SELECT * FROM words WHERE word = 'implement'").fetchone()
+
+                for raw_word, expected_freq in (("implemented", 35), ("unseenword", 18)):
+                    row = conn.execute("SELECT * FROM words WHERE word = ?", (raw_word,)).fetchone()
+                    self.assertIsNotNone(row)
+                    self.assertEqual(row["cet4_freq"], expected_freq)
+                    self.assertEqual(row["cet4_tier"], "high")
+                    self.assertEqual(row["gloss_zh"], "")
+                    self.assertEqual(row["full_gloss_zh"], "")
+                    # Stored for lookup/audit, but strongly penalized below every normal glossed candidate.
+                    self.assertLess(row["priority_score"], 0.0)
+                    self.assertLess(row["priority_score"], glossed_low["priority_score"])
+                    self.assertLess(row["priority_score"], glossed_base["priority_score"])
+                    self.assertLess(row["priority_score"], glossed_high["priority_score"])
+            finally:
+                conn.close()
 
     def test_atomic_build_cleans_temp_file_on_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
