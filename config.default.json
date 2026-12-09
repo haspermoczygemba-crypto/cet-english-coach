@@ -1,0 +1,12 @@
+{
+  "exam_track": "cet4-first",
+  "native_language": "zh-CN",
+  "min_cefr": "B1",
+  "words_per_turn": 4,
+  "session_warmup_words": 12,
+  "include_exam_snippet": true,
+  "exam_match_threshold": 2,
+  "quiet_on_pure_chinese": true,
+  "allow_zero_exam": false,
+  "voice_mode_rules": true
+}

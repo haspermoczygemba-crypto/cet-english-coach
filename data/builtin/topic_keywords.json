@@ -1,0 +1,110 @@
+{
+  "coding": {
+    "triggers": [
+      "code", "coding", "python", "script", "refactor", "module", "api", "git", "repo", "function", "plugin", "config",
+      "代码", "编程", "重构", "脚本", "接口", "模块", "开发", "插件", "配置"
+    ],
+    "concepts": [
+      "implement", "consolidate", "compatible", "integrate", "optimize", "configure", "deploy", "modify", "reliable", "flexible", "redundant", "explicit"
+    ]
+  },
+  "debugging": {
+    "triggers": [
+      "bug", "error", "crash", "exception", "trace", "debug", "fix", "fail", "test", "issue", "patch",
+      "报错", "调试", "排查", "异常", "修复", "失败", "故障", "测试"
+    ],
+    "concepts": [
+      "diagnose", "eliminate", "isolate", "verify", "trigger", "resolve", "restore", "detect", "investigate", "discrepancy", "mitigate", "scrutinize"
+    ]
+  },
+  "presentation": {
+    "triggers": [
+      "ppt", "slide", "slides", "deck", "presentation", "speech", "demo", "pitch", "visual", "layout", "chart",
+      "幻灯片", "演示", "汇报", "展示", "排版", "演讲", "图表"
+    ],
+    "concepts": [
+      "illustrate", "highlight", "outline", "concise", "coherent", "emphasize", "summarize", "convey", "interactive", "tangible", "contrast"
+    ]
+  },
+  "engineering": {
+    "triggers": [
+      "cad", "solidworks", "3d", "mesh", "robot", "mujoco", "mechanical", "hardware", "assembly", "design", "tolerance", "sensor",
+      "建模", "装配", "机械", "工程", "仿真", "零件", "尺寸", "传感器", "机器人"
+    ],
+    "concepts": [
+      "simulate", "precision", "assemble", "component", "dimension", "calibrate", "constraint", "mechanism", "prototype", "durable", "structural", "feasible"
+    ]
+  },
+  "study_exam": {
+    "triggers": [
+      "cet", "cet4", "cet6", "exam", "vocab", "vocabulary", "reading", "listening", "grammar", "review", "quiz", "homework",
+      "四级", "六级", "四六级", "考试", "词汇", "单词", "真题", "复习", "阅读", "听力", "语法"
+    ],
+    "concepts": [
+      "acquire", "comprehend", "revise", "memorize", "concentrate", "evaluate", "distinguish", "criteria", "comprehensive", "relevant", "rigorous"
+    ]
+  },
+  "campus_life": {
+    "triggers": [
+      "campus", "university", "college", "course", "lecture", "dorm", "library", "semester", "professor", "club", "assignment",
+      "校园", "大学", "课程", "选课", "图书馆", "宿舍", "学期", "教授", "作业", "社团"
+    ],
+    "concepts": [
+      "curriculum", "enroll", "faculty", "deadline", "adapt", "routine", "balance", "collaborate", "prevalent", "suspend"
+    ]
+  },
+  "ai_tech": {
+    "triggers": [
+      "ai", "llm", "model", "prompt", "agent", "mcp", "neural", "training", "inference", "automation", "token", "workflow",
+      "人工智能", "大模型", "模型", "智能体", "自动化", "提示词", "推理", "训练"
+    ],
+    "concepts": [
+      "automate", "accelerate", "generate", "innovative", "transform", "capacity", "transmit", "paradigm", "augment", "versatile", "optimize"
+    ]
+  },
+  "data_research": {
+    "triggers": [
+      "data", "dataset", "sql", "sqlite", "csv", "experiment", "paper", "research", "metric", "statistics", "analysis", "benchmark",
+      "数据", "实验", "论文", "科研", "统计", "分析", "指标", "样本"
+    ],
+    "concepts": [
+      "analyze", "evaluate", "hypothesis", "evidence", "significant", "substantial", "estimate", "interpret", "accurate", "consistent", "correlate", "meticulous"
+    ]
+  },
+  "writing_logic": {
+    "triggers": [
+      "essay", "writing", "paragraph", "argument", "thesis", "draft", "translate", "translation", "logic", "structure", "sentence",
+      "写作", "作文", "翻译", "论点", "论证", "逻辑", "段落", "润色", "草稿"
+    ],
+    "concepts": [
+      "coherent", "concise", "justify", "imply", "contrast", "emphasize", "clarify", "persuade", "convince", "ambiguous", "plausible", "exacerbate"
+    ]
+  },
+  "career": {
+    "triggers": [
+      "job", "intern", "internship", "resume", "cv", "interview", "offer", "career", "project", "team", "startup", "salary",
+      "实习", "简历", "面试", "求职", "职业", "项目", "团队", "工作"
+    ],
+    "concepts": [
+      "candidate", "qualified", "internship", "prospect", "allocate", "prioritize", "productive", "pragmatic", "negotiate", "efficient"
+    ]
+  },
+  "health_daily": {
+    "triggers": [
+      "sleep", "exercise", "gym", "diet", "stress", "tired", "rest", "habit", "morning", "schedule", "focus", "health",
+      "睡眠", "运动", "健身", "饮食", "压力", "熬夜", "疲惫", "作息", "习惯", "健康"
+    ],
+    "concepts": [
+      "fatigue", "routine", "balance", "nutrient", "relieve", "alleviate", "maintain", "sustainable", "overcome", "deteriorate", "restore"
+    ]
+  },
+  "communication": {
+    "triggers": [
+      "email", "meeting", "discuss", "explain", "feedback", "chat", "voice", "speak", "talk", "clarify", "reply", "message",
+      "沟通", "邮件", "会议", "讨论", "解释", "反馈", "语音", "口语", "回复"
+    ],
+    "concepts": [
+      "clarify", "convey", "acknowledge", "feedback", "collaborate", "coordinate", "negotiate", "persuade", "explicit", "ambiguous"
+    ]
+  }
+}

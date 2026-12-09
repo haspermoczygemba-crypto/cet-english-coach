@@ -1,0 +1,25 @@
+# Compiled databases & runtime artifacts
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.tmp
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Custom imported exam datasets & commercial files (never commit private/copyrighted materials)
+data/custom/*
+!data/custom/README.md
+!data/custom/sample_exam_items.csv
+*.pdf
+
+# Tooling & OS junk
+.superpowers/
+.DS_Store
+Thumbs.db
