@@ -82,9 +82,17 @@ STACK_TRACE_LINE_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"ZeroDivisionError|AssertionError|FileNotFoundError):\s*"
     ),
     re.compile(
-        r"^\s*(?:def\s+\w+\s*\(|class\s+\w+|import\s+\w+|from\s+[\w.]+\s+import\s+|"
-        r"function\s+\w+\s*\(|const\s+\w+\s*=|let\s+\w+\s*=|var\s+\w+\s*=|"
-        r"return\s+|public\s+|private\s+|#include\s*[<\"])"
+        r"^\s*(?:"
+        r"def\s+\w+\s*\(|"
+        r"class\s+\w+\s*(?:\([^)]*\))?\s*[:{]|"
+        r"import\s+[\w.]+(?:\s+as\s+\w+)?\s*;?\s*$|"
+        r"from\s+[\w.]+\s+import\s+[\w.*]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.*]+)*\s*$|"
+        r"function\s+\w+\s*\(|"
+        r"const\s+\w+\s*=|let\s+\w+\s*=|var\s+\w+\s*=|"
+        r"return\s+[^.!?\n]*[;()\[\]{}=]|"
+        r"return\s+[\w.]+\s*$|"
+        r"(?:public|private)\s+(?:static|final|abstract|async|class|interface|enum|struct|void|int|str|bool|def|function)\b|"
+        r"#include\s*[<\"])"
     ),
 )
 INDENTED_CODE_PUNCT_RE = re.compile(r"[(){}\[\];=]|->|::|=>|\.\w+\(")
@@ -1074,9 +1082,10 @@ def _query_exam_candidates(
 ) -> list[sqlite3.Row]:
     results: dict[int, sqlite3.Row] = {}
     fts_enabled = _is_fts_enabled(content_conn)
+    fts_ok = False
 
     if fts_enabled and (en_terms or zh_terms):
-        fts_tokens = (en_terms + zh_terms)[:12]
+        fts_tokens = (en_terms + zh_terms)[:24]
         safe_clauses = []
         for tok in fts_tokens:
             cleaned = tok.replace('"', "").strip()
@@ -1097,14 +1106,20 @@ def _query_exam_candidates(
                     """,
                     (fts_query, fetch_limit),
                 ).fetchall()
+                fts_ok = True
                 for row in rows:
                     results[int(row["id"])] = row
             except sqlite3.OperationalError:
-                pass
+                fts_ok = False
 
-    # Fallback or supplement via LIKE when FTS disabled or few results (e.g. CJK substring)
-    if (not fts_enabled or len(results) < fetch_limit) and (en_terms or zh_terms):
-        like_terms = (en_terms[:6] + zh_terms[:6])[:10]
+    # When FTS5 is active and succeeded, only run LIKE supplement for unsegmented CJK zh_terms;
+    # never full-table-scan English terms via LIKE unless FTS5 is disabled or failed.
+    if fts_enabled and fts_ok:
+        like_terms = zh_terms[:6] if len(results) < fetch_limit else []
+    else:
+        like_terms = (en_terms[:8] + zh_terms[:6])[:10]
+
+    if like_terms:
         where_parts: list[str] = []
         params: list[Any] = []
         for term in like_terms:
@@ -1211,7 +1226,17 @@ def _find_conditional_exam_ref(
     if len(en_groups) + len(zh_keywords) < threshold:
         return None
 
-    query_en = [grp[0] for grp in en_groups[:10]]
+    query_en: list[str] = []
+    seen_query_en: set[str] = set()
+    for _, forms, _ in en_groups[:10]:
+        for form in forms:
+            if form not in seen_query_en:
+                seen_query_en.add(form)
+                query_en.append(form)
+                if len(query_en) >= 24:
+                    break
+        if len(query_en) >= 24:
+            break
     query_zh = zh_keywords[:6]
     candidates = _query_exam_candidates(content_conn, query_en, query_zh, fetch_limit=20)
     if not candidates:

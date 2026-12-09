@@ -16,7 +16,9 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
+import core.coach_engine as coach_engine
 from core.build_db import build_database
 from core.coach_engine import (
     build_session_warmup,
@@ -96,6 +98,42 @@ class TestClassifyInput(unittest.TestCase):
         )
         trace_res = classify_input(stack_trace)
         self.assertEqual(trace_res["kind"], "code_heavy")
+
+    def test_prose_starting_with_code_keywords_not_classified_code_heavy(self) -> None:
+        prose_samples = [
+            "public transport improves urban efficiency",
+            "private companies invest in clean infrastructure",
+            "import tariffs affect international trade balances",
+            "class discussion was insightful and coherent",
+            "return this book to the campus library tomorrow",
+            "from campus research we observed clear trends",
+        ]
+        for sentence in prose_samples:
+            with self.subTest(sentence=sentence):
+                cls = classify_input(sentence)
+                self.assertEqual(cls["kind"], "english_or_mixed")
+                self.assertIsNone(cls["intent"])
+
+        # Unmistakable multi-line code without fences still classifies as code_heavy
+        raw_code = "\n".join(
+            [
+                "import sqlite3 as db",
+                "class MetricsRunner(BaseRunner):",
+                "    public static void main(String[] args) {",
+                "    return self.compute_score(items)",
+            ]
+        )
+        self.assertEqual(classify_input(raw_code)["kind"], "code_heavy")
+
+        # End-to-end check: prose starting with 'public '/'import '/'class '/'return ' is NOT skipped
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            home = Path(tmp_dir) / "coach_home"
+            build_database(data_home=home)
+            for idx, sentence in enumerate(prose_samples[:5]):
+                pack = build_turn_pack(sentence, conversation_id=f"conv-prose-{idx}", data_home=home)
+                self.assertFalse(pack["skipped"], msg=f"Unexpected skip for: {sentence}")
+                self.assertEqual(pack["reason"], "ok")
+                self.assertTrue(pack["text"].startswith("[CET lang=zh-CN] "))
 
 
 class TestCoachEngineCore(unittest.TestCase):
@@ -606,6 +644,144 @@ class TestCoachEngineCore(unittest.TestCase):
             self.assertEqual(len(turn["words"]), 4)
             self.assertLess(warmup_ms, 100.0)
             self.assertLess(turn_ms, 100.0)
+
+    def test_fts5_active_skips_english_like_scan_and_keeps_latency_under_100ms(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            home = root / "coach_home"
+            src_dir = root / "sources"
+            src_dir.mkdir()
+
+            exam_rows = [
+                [
+                    "2022",
+                    "06",
+                    "CET4",
+                    str((i % 3) + 1),
+                    "Reading",
+                    str(i + 1),
+                    f"Synthetic passage number {i} examining maritime architecture and archival preservation.",
+                    "",
+                    "A",
+                    f"Detailed commentary on archival topic {i}.",
+                ]
+                for i in range(550)
+            ]
+            exam_rows.append(
+                [
+                    "2024",
+                    "06",
+                    "CET4",
+                    "1",
+                    "Reading",
+                    "46",
+                    "Renewable solar energy storage transforms coastal power grid resilience.",
+                    "",
+                    "A",
+                    "考点解析：重点掌握新能源电网与可再生能源阅读词汇。",
+                ]
+            )
+            _write_csv(
+                src_dir / "bulk_exam_items.csv",
+                ["年份", "月份", "级别", "试卷套次", "题型", "题号", "题目", "选项", "答案", "解析"],
+                exam_rows,
+            )
+            summary = build_database(data_home=home, extra_sources=[src_dir], copy_to_custom=True)
+            self.assertTrue(summary["fts_enabled"])
+            self.assertGreaterEqual(summary["exam_items"], 551)
+
+            sql_log: list[str] = []
+            real_open = coach_engine._open_content_db
+
+            def _traced_open(data_home_arg: object = None) -> sqlite3.Connection:
+                conn = real_open(data_home_arg)  # type: ignore[arg-type]
+                conn.set_trace_callback(sql_log.append)
+                return conn
+
+            with mock.patch.object(coach_engine, "_open_content_db", side_effect=_traced_open):
+                # 1. Matching English turn (< 20 FTS hits) must use FTS5 and NEVER LIKE-scan exam_items
+                t0 = time.perf_counter()
+                matched_pack = build_turn_pack(
+                    "How does renewable solar energy improve power grid resilience?",
+                    conversation_id="conv-fts-1",
+                    data_home=home,
+                )
+                matched_ms = (time.perf_counter() - t0) * 1000.0
+
+                # 2. Unrelated English turn (0 FTS hits) must ALSO never LIKE-scan exam_items
+                t1 = time.perf_counter()
+                unmatched_pack = build_turn_pack(
+                    "Let us schedule our weekly campus library book club meeting",
+                    conversation_id="conv-fts-2",
+                    data_home=home,
+                )
+                unmatched_ms = (time.perf_counter() - t1) * 1000.0
+
+            self.assertIsNotNone(matched_pack["exam_ref"])
+            self.assertIsNone(unmatched_pack["exam_ref"])
+            self.assertLess(matched_ms, 100.0)
+            self.assertLess(unmatched_ms, 100.0)
+
+            fts_queries = [q for q in sql_log if "exam_items_fts" in q and "MATCH" in q]
+            exam_like_queries = [q for q in sql_log if "FROM exam_items" in q and "LIKE" in q]
+            self.assertGreaterEqual(len(fts_queries), 2)
+            self.assertEqual(exam_like_queries, [], msg=f"Unexpected LIKE scan when FTS5 active: {exam_like_queries}")
+
+            # 3. CJK zh_terms supplement still works under active FTS5 when quiet_on_pure_chinese=False
+            cfg = load_config(home)
+            cfg["quiet_on_pure_chinese"] = False
+            save_config(cfg, home)
+            zh_pack = build_turn_pack(
+                "我想复习可再生能源和新能源电网相关的阅读考点",
+                conversation_id="conv-fts-zh",
+                data_home=home,
+            )
+            self.assertIsNotNone(zh_pack["exam_ref"])
+
+    def test_inflected_keywords_match_base_lemma_exam_items_via_fts5(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            home = root / "coach_home"
+            src_dir = root / "sources"
+            src_dir.mkdir()
+
+            _write_csv(
+                src_dir / "lemma_exam.csv",
+                ["年份", "月份", "级别", "试卷套次", "题型", "题号", "题目", "选项", "答案", "解析"],
+                [
+                    [
+                        "2025",
+                        "12",
+                        "CET4",
+                        "1",
+                        "Translation",
+                        "1",
+                        "Cities accelerate clean energy adoption for sustainable transit.",
+                        "",
+                        "城市正在加速清洁能源的普及以支持可持续交通。",
+                        "重点考查 accelerate 与 energy 的核心搭配。",
+                    ]
+                ],
+            )
+            summary = build_database(data_home=home, extra_sources=[src_dir], copy_to_custom=True)
+            self.assertTrue(summary["fts_enabled"])
+
+            # User supplies ONLY inflected forms ("accelerating", "energies") with zero exact-token overlap;
+            # exam row only contains base lemmas ("accelerate", "energy").
+            pack = build_turn_pack(
+                "We are accelerating renewable energies this quarter",
+                conversation_id="conv-lemma-fts",
+                data_home=home,
+            )
+            self.assertFalse(pack["skipped"])
+            self.assertIsNotNone(pack["exam_ref"])
+            self.assertGreaterEqual(pack["exam_ref"]["match_count"], 2)
+            self.assertIn("accelerating", pack["exam_ref"]["matched_keywords"])
+            self.assertIn("energies", pack["exam_ref"]["matched_keywords"])
+            lines = pack["text"].splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertTrue(lines[1].startswith("[CET-Ref CET4-2025.12] "))
+            self.assertLessEqual(len(lines[1]), 120)
 
 
 class TestCoachEngineCLI(unittest.TestCase):
