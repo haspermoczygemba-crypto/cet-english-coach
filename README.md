@@ -22,7 +22,7 @@
 | --- | --- | --- | --- |
 | Always-on Rule / 常驻规则 | `rules/AGENTS.md` or `CLAUDE.md` snippet | **~155 tokens** (`<= 750` chars) | Pure behavior guide; no YAML frontmatter / 纯行为规范，无冗长示例 |
 | `SessionStart` Hook | `[CET-Pool lang=...]` warmup line | **~70–90 tokens** (once / session) | Pre-loads ~12 due & high-frequency CET words per session |
-| `PreInvocation` / `UserPromptSubmit` | `[CET lang=...]` turn pack + optional `[ExamRef]` | **~35–55 tokens** / active turn | Automatically skipped (**0 tokens**) on pure native, code-only, or paused turns |
+| `PreInvocation` / `UserPromptSubmit` | `[CET lang=...]` turn pack + optional `[CET-Ref]` | **~35–55 tokens** / active turn | Automatically skipped (**0 tokens**) on pure native, code-only, or paused turns |
 | On-Demand Skill / 按需技能 | `skills/cet-coach/SKILL.md` | **0 body tokens** until invoked | Only loaded when asking for essays, quizzes, exam search, stats, or imports |
 
 ---
@@ -72,6 +72,11 @@ flowchart LR
 > **Prerequisites / 环境要求**：Python **3.9+**（仅使用标准库，无需 `pip install`）。
 >
 > **Safety / 安装安全承诺**：`install.py` **绝不会**修改您现有的 `~/.gemini/config/config.json`、`~/.codex/AGENTS.md` 或 `~/.claude/settings.json`；使用 `--force` 覆盖更新插件包时，会严格保留 `~/.cet-english-coach/progress.sqlite`、`custom_imports/` 及未修改的 `config.json` 配置项。
+
+```bash
+git clone https://github.com/haspermoczygemba-crypto/cet-english-coach.git
+cd cet-english-coach
+```
 
 ### 1. Antigravity（推荐：原生 Plugin + 自动 Hooks）
 
@@ -155,9 +160,9 @@ python core/coach_engine.py import ./my-cet-data
 
 | Format / 格式 | Detection Headers or Keys / 自动识别表头或字段 | Target Table / 目标表 |
 | --- | --- | --- |
-| Primary CET Frequency CSV / 主词频表 | `单词,释义,四级真题词频,频次分级,CEFR,是否考纲` (or `word,gloss_zh,cet4_freq,cet4_tier,cefr,in_syllabus`) | `words` |
+| Primary CET Frequency CSV / 主词频表 | `单词,真题句频,考频层级,是否考纲内,CEFR,简明释义` | `words` |
 | Secondary Subset CSV / 核心子表 | `单词,出现次数,覆盖试卷数` | Merged idempotently into `words` |
-| Exam Points CSV / 考点归纳表 | `类别,标题,内容,量化说明,来源` (or `category,title,content,quant_note,source`) | `exam_points` |
+| Exam Points CSV / 考点归纳表 | `类别,考点,具体内容,量化口径（原文表述）,来源` | `exam_points` |
 | Past-Exam Items CSV / 真题明细表 | `年份,月份,级别,试卷套次,题型,题号,题目,选项,答案,解析` (see [`data/custom/sample_exam_items.csv`](data/custom/sample_exam_items.csv)) | `exam_items` + `exam_items_fts` |
 | JSON Wordlists / JSON 词表 | `sample_cet.json` array or community `CET4_T.json` / `CET6_T.json` (`name`/`word`, `trans`, `usphone`, `ukphone`) | `words` + `words_fts` |
 
@@ -199,8 +204,8 @@ python core/coach_engine.py config --set native_language=zh-CN exam_track=cet4-f
 | `min_cefr` | `"B1"` | Minimum CEFR level for daily weaving (`A1`–`C2`; filters out trivial words) |
 | `words_per_turn` | `4` | Target number of CET words suggested per active turn |
 | `session_warmup_words` | `12` | Number of words pre-loaded in `SessionStart` / `session-pack` warmup pool |
-| `include_exam_snippet` | `true` | Attach a concise `[ExamRef]` line when real past-exam items strongly match |
-| `exam_match_threshold` | `2` | Minimum match relevance score required before attaching `[ExamRef]` |
+| `include_exam_snippet` | `true` | Attach a concise `[CET-Ref]` line when real past-exam items strongly match |
+| `exam_match_threshold` | `2` | Minimum matched distinct keywords required before attaching `[CET-Ref]` |
 | `quiet_on_pure_chinese` | `true` | Automatically skip coaching injection on pure native-language prompts |
 | `allow_zero_exam` | `false` | Include `cet4_freq == 0` words in daily suggestions (always available via `lookup`) |
 | `voice_mode_rules` | `true` | Keep spoken/Voice Mode guidance enabled in coaching rules |
